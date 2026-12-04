@@ -28,7 +28,7 @@ jobs:
 
             const categories = {
               Features: ['feat', 'init'],
-              Fixes: ['fix', 'patch', 'rev'],
+              Fixes: ['fix', 'patch', 'rev', 'fixing'],
               Reverts: ['revert'],
               Maintenance: ['chore'],
             };
@@ -38,7 +38,6 @@ jobs:
               'Fixes',
               'Reverts',
               'Maintenance',
-              'Other',
             ];
 
             const contributorCache = new Map();
@@ -49,7 +48,7 @@ jobs:
               );
 
               if (!match) {
-                return 'Other';
+                return null;
               }
 
               const prefix = match[1].toLowerCase();
@@ -57,7 +56,7 @@ jobs:
               return (
                 Object.entries(categories).find(([, prefixes]) =>
                   prefixes.includes(prefix)
-                )?.[0] || 'Other'
+                )?.[0] || null
               );
             }
 
@@ -136,6 +135,10 @@ jobs:
 
                 const category = categorize(commit);
 
+                if (!category) {
+                  continue;
+                }
+
                 const message = commit.subject
                   .replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/i, '')
                   .trim();
@@ -184,7 +187,7 @@ jobs:
                 '',
                 sections.length
                   ? sections.join('\n\n')
-                  : 'No changes recorded for this release.',
+                  : 'No categorized changes recorded for this release.',
                 '',
                 '## Contributors',
                 '',
