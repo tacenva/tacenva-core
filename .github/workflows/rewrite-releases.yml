@@ -189,7 +189,7 @@ jobs:
                 '## Contributors',
                 '',
                 contributorList.length
-                  ? `<table><tr>${contributorList.join('')}</tr></table>`
+                  ? `<table border="0" cellpadding="8"><tr>${contributorList.join('')}</tr></table>`
                   : 'No identified contributors.',
                 '',
                 `**Full Changelog**: [${previousTag ? `${previousTag}...${currentTag}` : currentTag}](${fullChangelogUrl})`,
