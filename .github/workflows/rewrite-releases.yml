@@ -68,7 +68,7 @@ jobs:
                   'log',
                   '--no-merges',
                   '--reverse',
-                  '--format=%H%x1f%s%x1f%an%x1f%b%x1e',
+                  '--format=%H%x1f%s%x1f%an%x1e',
                   range,
                 ],
                 { encoding: 'utf8' }
@@ -78,14 +78,13 @@ jobs:
                 .split('\x1e')
                 .filter(Boolean)
                 .map((entry) => {
-                  const [sha, subject, authorName, body] =
+                  const [sha, subject, authorName] =
                     entry.trim().split('\x1f');
 
                   return {
                     sha,
                     subject: subject || '',
-                    authorName: authorName || 'Unknown',
-                    body: body || '',
+                    authorName: authorName || '',
                   };
                 });
             }
@@ -106,11 +105,9 @@ jobs:
                   ? {
                       name: data.author.login,
                       url: `https://github.com/${data.author.login}`,
+                      avatar: data.author.avatar_url,
                     }
-                  : {
-                      name: commit.authorName,
-                      url: null,
-                    };
+                  : null;
 
                 contributorCache.set(commit.sha, contributor);
 
@@ -120,14 +117,9 @@ jobs:
                   `Could not identify contributor for ${commit.sha}: ${error.message}`
                 );
 
-                const contributor = {
-                  name: commit.authorName,
-                  url: null,
-                };
+                contributorCache.set(commit.sha, null);
 
-                contributorCache.set(commit.sha, contributor);
-
-                return contributor;
+                return null;
               }
             }
 
@@ -138,7 +130,7 @@ jobs:
               for (const commit of commits) {
                 const contributor = await getContributor(commit);
 
-                if (!contributors.has(contributor.name)) {
+                if (contributor && !contributors.has(contributor.name)) {
                   contributors.set(contributor.name, contributor);
                 }
 
@@ -174,9 +166,7 @@ jobs:
               const contributorList = [...contributors.values()]
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((contributor) => {
-                  return contributor.url
-                    ? `- [${contributor.name}](${contributor.url})`
-                    : `- ${contributor.name}`;
+                  return `- [![${contributor.name}](${contributor.avatar}&size=40)](${contributor.url}) [${contributor.name}](${contributor.url})`;
                 });
 
               const fullChangelogUrl = previousTag
@@ -194,7 +184,7 @@ jobs:
                 '',
                 contributorList.length
                   ? contributorList.join('\n')
-                  : 'No contributors found.',
+                  : 'No identified contributors.',
                 '',
                 `**Full Changelog**: [${previousTag ? `${previousTag}...${currentTag}` : currentTag}](${fullChangelogUrl})`,
               ].join('\n');
