@@ -166,7 +166,7 @@ jobs:
               const contributorList = [...contributors.values()]
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((contributor) => {
-                  return `- [![${contributor.name}](${contributor.avatar}&size=40)](${contributor.url}) [${contributor.name}](${contributor.url})`;
+                  return `[<img src="${contributor.avatar}&size=20" width="20" height="20" alt="${contributor.name}" /> ${contributor.name}](${contributor.url})`;
                 });
 
               const fullChangelogUrl = previousTag
@@ -183,7 +183,7 @@ jobs:
                 '## Contributors',
                 '',
                 contributorList.length
-                  ? contributorList.join('\n')
+                  ? contributorList.join(' · ')
                   : 'No identified contributors.',
                 '',
                 `**Full Changelog**: [${previousTag ? `${previousTag}...${currentTag}` : currentTag}](${fullChangelogUrl})`,
