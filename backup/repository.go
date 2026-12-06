@@ -51,22 +51,100 @@ func (r *Repository) Start(checkpointName string) error {
 	return nil
 }
 
-func (r *Repository) Finish(checkpointName string) error {
-	return r.updateStatus(checkpointName, entity.StatusFinish)
-}
-
-func (r *Repository) Fail(checkpointName string) error {
-	return r.updateStatus(checkpointName, entity.StatusFailed)
-}
-
-func (r *Repository) updateStatus(checkpointName, status string) error {
-	return r.db.Model(&entity.Checkpoint{}).
+func (r *Repository) Finish(checkpointName, sha256 string) error {
+	result := r.db.Model(&entity.Checkpoint{}).
 		Where(
 			"checkpoint_name = ? AND status = ?",
 			checkpointName,
 			entity.StatusRunning,
 		).
-		Update("status", status).Error
+		Updates(map[string]any{
+			"status": entity.StatusFinish,
+			"sha256": sha256,
+		})
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("checkpoint is not in running state")
+	}
+
+	return nil
+}
+
+func (r *Repository) Fail(checkpointName string) error {
+	return r.db.Model(&entity.Checkpoint{}).
+		Where(
+			"checkpoint_name = ? AND status IN ?",
+			checkpointName,
+			[]string{
+				entity.StatusPrepare,
+				entity.StatusRunning,
+			},
+		).
+		Update("status", entity.StatusFailed).Error
+}
+
+func (r *Repository) StartRestore(checkpointName string) error {
+	result := r.db.Model(&entity.Checkpoint{}).
+		Where(
+			"checkpoint_name = ? AND status = ?",
+			checkpointName,
+			entity.StatusFinish,
+		).
+		Update("status", entity.StatusRestoring)
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("checkpoint is not available for restore")
+	}
+
+	return nil
+}
+
+func (r *Repository) FinishRestore(checkpointName string) error {
+	result := r.db.Model(&entity.Checkpoint{}).
+		Where(
+			"checkpoint_name = ? AND status = ?",
+			checkpointName,
+			entity.StatusRestoring,
+		).
+		Update("status", entity.StatusRestored)
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("checkpoint is not in restoring state")
+	}
+
+	return nil
+}
+
+func (r *Repository) FailRestore(checkpointName string) error {
+	result := r.db.Model(&entity.Checkpoint{}).
+		Where(
+			"checkpoint_name = ? AND status = ?",
+			checkpointName,
+			entity.StatusRestoring,
+		).
+		Update("status", entity.StatusRestoreFailed)
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("checkpoint is not in restoring state")
+	}
+
+	return nil
 }
 
 func (r *Repository) GetLatest() (*entity.Checkpoint, error) {
@@ -93,6 +171,7 @@ func (r *Repository) HasActive() (bool, error) {
 			[]string{
 				entity.StatusPrepare,
 				entity.StatusRunning,
+				entity.StatusRestoring,
 			},
 		).
 		Count(&count).Error
@@ -113,7 +192,10 @@ func (r *Repository) List(
 	}
 
 	if endDate != nil {
-		query = query.Where("created_at < ?", endDate.AddDate(0, 0, 1))
+		query = query.Where(
+			"created_at < ?",
+			endDate.AddDate(0, 0, 1),
+		)
 	}
 
 	err := query.
@@ -121,18 +203,19 @@ func (r *Repository) List(
 		Order("id DESC").
 		Find(&checkpoints).Error
 
-	if err != nil {
-		return nil, err
-	}
-
-	return checkpoints, nil
+	return checkpoints, err
 }
 
 func (r *Repository) Delete(checkpointName string) error {
 	result := r.db.
-		Where("checkpoint_name = ? AND status NOT IN ?",
+		Where(
+			"checkpoint_name = ? AND status NOT IN ?",
 			checkpointName,
-			[]string{entity.StatusPrepare, entity.StatusRunning},
+			[]string{
+				entity.StatusPrepare,
+				entity.StatusRunning,
+				entity.StatusRestoring,
+			},
 		).
 		Delete(&entity.Checkpoint{})
 
@@ -147,7 +230,9 @@ func (r *Repository) Delete(checkpointName string) error {
 	return nil
 }
 
-func (r *Repository) GetByName(checkpointName string) (*entity.Checkpoint, error) {
+func (r *Repository) GetByName(
+	checkpointName string,
+) (*entity.Checkpoint, error) {
 	var checkpoint entity.Checkpoint
 
 	err := r.db.
@@ -159,4 +244,20 @@ func (r *Repository) GetByName(checkpointName string) (*entity.Checkpoint, error
 	}
 
 	return &checkpoint, nil
+}
+
+func (r *Repository) CancelRestore(checkpointName string) error {
+	result := r.db.Model(&entity.Checkpoint{}).
+		Where("checkpoint_name = ?", checkpointName).
+		Update("status", entity.StatusFinish)
+
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	return nil
 }

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	"github.com/tacenva/tacenva-core/accesscontrol"
 	"github.com/tacenva/tacenva-core/auth"
 	"github.com/tacenva/tacenva-core/backup"
@@ -68,6 +70,18 @@ func NewServices(
 	backupRepository := backup.NewRepository(
 		backupDB,
 	)
+
+	// Finish pending restore before recovering unfinished operations.
+	if err := backup.FinishPendingRestore(
+		backupRepository,
+		cfg.BaseDir,
+	); err != nil {
+		return nil, fmt.Errorf(
+			"finish pending restore: %w",
+			err,
+		)
+	}
+
 	backupService, err := backup.NewService(
 		backupRepository,
 		cfg.BaseDir,
@@ -83,6 +97,6 @@ func NewServices(
 		AccessControl: accessControlService,
 		SyncService:   syncService,
 		BackupService: backupService,
-		Coordinator:   snapshot.NewCoordinator(),
+		Coordinator:   coordinator,
 	}, nil
 }

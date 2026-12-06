@@ -1,6 +1,10 @@
 package backup
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +25,11 @@ import (
 	"gorm.io/gorm"
 )
 
-var ErrBackupInProgress = errors.New("backup already in progress")
+var (
+	ErrBackupInProgress      = errors.New("backup already in progress")
+	ErrRestoreNotPending     = errors.New("restore is not pending")
+	ErrRestoreAlreadyApplied = errors.New("restore has already been applied")
+)
 
 type Service struct {
 	mu sync.Mutex
@@ -31,6 +39,7 @@ type Service struct {
 	repository  *Repository
 	coordinator *snapshot.Coordinator
 	job         *backupJob
+	restoreJob  *restoreJob
 }
 
 type backupJob struct {
@@ -89,12 +98,14 @@ func NewService(
 		return nil, fmt.Errorf("recover unfinished checkpoints: %w", err)
 	}
 
-	return &Service{
+	service := &Service{
 		repository:  repository,
 		rootPath:    storageRootPath,
 		sotID:       sotID,
 		coordinator: coordinator,
-	}, nil
+	}
+
+	return service, nil
 }
 
 func (s *Service) Prepare() error {
@@ -106,7 +117,7 @@ func (s *Service) Prepare() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.job != nil {
+	if s.job != nil || s.restoreJob != nil {
 		return ErrBackupInProgress
 	}
 
@@ -153,7 +164,9 @@ func (s *Service) Prepare() error {
 		return err
 	}
 
-	checkpointName := time.Now().UTC().Format("20060102T150405.000000000Z")
+	checkpointName := time.Now().UTC().Format(
+		"20060102T150405.000000000Z",
+	)
 
 	checkpoint := &entity.Checkpoint{
 		CheckpointName: checkpointName,
@@ -195,7 +208,10 @@ func (s *Service) Prepare() error {
 	}
 
 	outputPath := filepath.Join(tempPath, config.AppDBFileName)
-	finalPath := filepath.Join(backupRoot, checkpointName)
+	finalPath := filepath.Join(
+		backupRoot,
+		checkpointName+".tar.gz",
+	)
 
 	s.job = &backupJob{
 		checkpointName: checkpointName,
@@ -216,6 +232,11 @@ func (s *Service) StartBackup() (string, error) {
 		return "", fmt.Errorf("no prepared backup")
 	}
 
+	if s.restoreJob != nil {
+		s.mu.Unlock()
+		return "", ErrBackupInProgress
+	}
+
 	job := *s.job
 
 	if err := s.repository.Start(job.checkpointName); err != nil {
@@ -229,11 +250,18 @@ func (s *Service) StartBackup() (string, error) {
 	go func() {
 		defer os.Remove(job.snapshotPath)
 
+		archiveTempPath := job.finalPath + ".tmp"
+
 		fail := func(err error) {
 			log.Printf("[BACKUP] Failed: %v", err)
 
 			if removeErr := os.RemoveAll(job.tempPath); removeErr != nil {
 				log.Printf("[BACKUP] Failed to remove temporary directory: %v", removeErr)
+			}
+
+			if removeErr := os.Remove(archiveTempPath); removeErr != nil &&
+				!errors.Is(removeErr, os.ErrNotExist) {
+				log.Printf("[BACKUP] Failed to remove temporary archive: %v", removeErr)
 			}
 
 			if updateErr := s.repository.Fail(job.checkpointName); updateErr != nil {
@@ -250,20 +278,151 @@ func (s *Service) StartBackup() (string, error) {
 			return
 		}
 
-		if err := os.Rename(job.tempPath, job.finalPath); err != nil {
-			fail(fmt.Errorf("move backup directory: %w", err))
+		if err := createArchive(job.tempPath, archiveTempPath); err != nil {
+			fail(fmt.Errorf("create archive: %w", err))
 			return
 		}
 
-		if err := s.repository.Finish(job.checkpointName); err != nil {
+		hash, err := calculateSHA256(archiveTempPath)
+		if err != nil {
+			fail(fmt.Errorf("calculate SHA-256: %w", err))
+			return
+		}
+
+		if err := os.Rename(archiveTempPath, job.finalPath); err != nil {
+			fail(fmt.Errorf("move backup archive: %w", err))
+			return
+		}
+
+		if err := os.RemoveAll(job.tempPath); err != nil {
+			log.Printf("[BACKUP] Failed to remove temporary directory: %v", err)
+		}
+
+		if err := s.repository.Finish(job.checkpointName, hash); err != nil {
 			log.Printf("[BACKUP] Failed to update checkpoint: %v", err)
 			return
 		}
 
-		log.Printf("[BACKUP] Completed: %s", job.finalPath)
+		log.Printf(
+			"[BACKUP] Completed: %s (SHA-256: %s)",
+			job.finalPath,
+			hash,
+		)
 	}()
 
 	return job.finalPath, nil
+}
+
+func createArchive(sourceDir, outputPath string) error {
+	output, err := os.OpenFile(
+		outputPath,
+		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
+		0600,
+	)
+	if err != nil {
+		return err
+	}
+
+	gzipWriter := gzip.NewWriter(output)
+	tarWriter := tar.NewWriter(gzipWriter)
+
+	var archiveErr error
+
+	err = filepath.WalkDir(sourceDir, func(
+		path string,
+		entry fs.DirEntry,
+		walkErr error,
+	) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if path == sourceDir {
+			return nil
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+
+		if !info.IsDir() && !info.Mode().IsRegular() {
+			return nil
+		}
+
+		relativePath, err := filepath.Rel(sourceDir, path)
+		if err != nil {
+			return err
+		}
+
+		header, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			return err
+		}
+
+		header.Name = filepath.ToSlash(relativePath)
+
+		if err := tarWriter.WriteHeader(header); err != nil {
+			return err
+		}
+
+		if entry.IsDir() {
+			return nil
+		}
+
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+
+		_, copyErr := io.Copy(tarWriter, file)
+		closeErr := file.Close()
+
+		if copyErr != nil {
+			return copyErr
+		}
+
+		return closeErr
+	})
+
+	if err != nil {
+		archiveErr = err
+	}
+
+	if closeErr := tarWriter.Close(); archiveErr == nil && closeErr != nil {
+		archiveErr = closeErr
+	}
+
+	if closeErr := gzipWriter.Close(); archiveErr == nil && closeErr != nil {
+		archiveErr = closeErr
+	}
+
+	if closeErr := output.Close(); archiveErr == nil && closeErr != nil {
+		archiveErr = closeErr
+	}
+
+	if archiveErr != nil {
+		_ = os.Remove(outputPath)
+		return archiveErr
+	}
+
+	return nil
+}
+
+func calculateSHA256(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+
+	hash := sha256.New()
+
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func (s *Service) GetStatus() (string, error) {
@@ -954,23 +1113,30 @@ func (s *Service) DeleteCheckpoint(checkpointName string) error {
 		return fmt.Errorf("checkpoint is still active")
 	}
 
+	if s.restoreJob != nil &&
+		s.restoreJob.manifest.CheckpointName == checkpointName {
+		return fmt.Errorf("checkpoint is still active")
+	}
+
 	checkpoint, err := s.repository.GetByName(checkpointName)
 	if err != nil {
 		return err
 	}
 
 	if checkpoint.Status == entity.StatusPrepare ||
-		checkpoint.Status == entity.StatusRunning {
+		checkpoint.Status == entity.StatusRunning ||
+		checkpoint.Status == entity.StatusRestoring {
 		return fmt.Errorf("checkpoint is still active")
 	}
 
 	backupPath := filepath.Join(
 		s.rootPath,
 		"backups",
-		checkpointName,
+		checkpointName+".tar.gz",
 	)
 
-	if err := os.RemoveAll(backupPath); err != nil {
+	if err := os.Remove(backupPath); err != nil &&
+		!errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 
