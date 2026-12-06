@@ -16,6 +16,7 @@ const (
 	ConfigFileName = "config.toml"
 
 	AppDBFileName                = "tacenva.db"
+	BackupDBFileName             = "backup.db"
 	CredentialCollectionFileName = "keypair.tacenva"
 	NodeDirName                  = "node"
 

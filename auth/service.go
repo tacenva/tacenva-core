@@ -7,6 +7,7 @@ import (
 	"github.com/tacenva/tacenva-core/internal/accessgroup"
 	"github.com/tacenva/tacenva-core/internal/accessunit"
 	"github.com/tacenva/tacenva-core/internal/user"
+	"github.com/tacenva/tacenva-core/snapshot"
 )
 
 type Service struct {
@@ -14,12 +15,14 @@ type Service struct {
 	accessunitService  *accessunit.Service
 	accessgroupService *accessgroup.Service
 	sotIdentity        string
+	coordinator        *snapshot.Coordinator
 }
 
 func NewService(
 	userService *user.Service,
 	accessunitService *accessunit.Service,
 	accessgroupService *accessgroup.Service,
+	coordinator *snapshot.Coordinator,
 	sotIdentity string,
 ) *Service {
 	return &Service{
@@ -27,6 +30,7 @@ func NewService(
 		accessunitService:  accessunitService,
 		accessgroupService: accessgroupService,
 		sotIdentity:        sotIdentity,
+		coordinator:        coordinator,
 	}
 }
 
@@ -35,6 +39,9 @@ func (s *Service) Enroll(
 	sotID string,
 	userStatus entity.UserStatus,
 ) (*contract.EnrollResponse, error) {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	accessUnit, err := s.accessunitService.GetUnitByPublicKey(
 		sotID,
 		enrollRequest.PublicKey,
@@ -70,7 +77,10 @@ func (s *Service) Enroll(
 		)
 
 		if accessUnit.Level.AllowsWrite() {
-			groups, err = s.accessgroupService.GetTree(user.AccessUnit.GroupID, sotID)
+			groups, err = s.accessgroupService.GetTree(
+				user.AccessUnit.GroupID,
+				sotID,
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -81,9 +91,7 @@ func (s *Service) Enroll(
 			}
 		}
 
-		groupKeyData, err := s.accessunitService.GetGroupKeyByUserID(
-			user.ID,
-		)
+		groupKeyData, err := s.accessunitService.GetGroupKeyByUserID(user.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +153,10 @@ func (s *Service) GetAuthDataWithGroupList(
 
 	if authorizedUser.HasWriteAccess() {
 		var err error
-		groups, err = s.accessgroupService.GetTree(authorizedUser.AccessUnit.GroupID, sotID)
+		groups, err = s.accessgroupService.GetTree(
+			authorizedUser.AccessUnit.GroupID,
+			sotID,
+		)
 		if err != nil {
 			return nil, err
 		}
