@@ -89,7 +89,8 @@ func (s *Service) PrepareRestore(checkpointName string) error {
 		return fmt.Errorf("get checkpoint: %w", err)
 	}
 
-	if checkpoint.Status != entity.StatusFinish {
+	if checkpoint.Status != entity.StatusFinish &&
+		checkpoint.Status != entity.StatusRestored {
 		return fmt.Errorf("checkpoint is not available for restore")
 	}
 

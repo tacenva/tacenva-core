@@ -38,7 +38,7 @@ func NewService(
 		transaction:        transaction,
 		coordinator:        coordinator,
 
-		Internal: NewInternalService(
+		Internal: newInternalService(
 			userService,
 			accessunitService,
 			accessgroupService,

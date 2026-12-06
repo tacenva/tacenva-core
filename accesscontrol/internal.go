@@ -15,7 +15,7 @@ type Internal struct {
 	accessgroupService *accessgroup.Service
 }
 
-func NewInternalService(
+func newInternalService(
 	userService *user.Service,
 	accessunitService *accessunit.Service,
 	accessgroupService *accessgroup.Service,

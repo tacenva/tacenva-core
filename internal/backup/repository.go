@@ -90,9 +90,12 @@ func (r *Repository) Fail(checkpointName string) error {
 func (r *Repository) StartRestore(checkpointName string) error {
 	result := r.db.Model(&entity.Checkpoint{}).
 		Where(
-			"checkpoint_name = ? AND status = ?",
+			"checkpoint_name = ? AND status IN ?",
 			checkpointName,
-			entity.StatusFinish,
+			[]string{
+				entity.StatusFinish,
+				entity.StatusRestored,
+			},
 		).
 		Update("status", entity.StatusRestoring)
 
