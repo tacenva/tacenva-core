@@ -316,3 +316,41 @@ func (s *Service) GetLatestSyncChange(
 
 	return s.repository.GetLatestSyncChangeByState(&state)
 }
+
+func (s *Service) DeleteByEntityPrefix(
+	sotID string,
+	prefix string,
+) error {
+	return s.repository.Transaction(func(tx *gorm.DB) error {
+		entityNames, err := s.repository.GetUniqueEntitiesByPrefix(
+			tx,
+			sotID,
+			prefix,
+		)
+		if err != nil {
+			return err
+		}
+
+		if len(entityNames) == 0 {
+			return nil
+		}
+
+		if err := s.repository.DeleteSyncStates(
+			tx,
+			sotID,
+			entityNames,
+		); err != nil {
+			return err
+		}
+
+		if err := s.repository.DeleteSyncChanges(
+			tx,
+			sotID,
+			entityNames,
+		); err != nil {
+			return err
+		}
+
+		return nil
+	})
+}

@@ -19,15 +19,13 @@ var (
 
 type Service struct {
 	implementation *internalbackup.Service
+	sotID          string
 	Internal       *InternalService
-}
 
-func authorize(authorizer *entity.User) error {
-	if authorizer.HasAdminAccess() {
-		return nil
-	}
-
-	return ErrForbidden
+	isRootGroup func(
+		sotID string,
+		groupID string,
+	) (bool, error)
 }
 
 func NewService(
@@ -35,6 +33,12 @@ func NewService(
 	storageRootPath string,
 	sotID string,
 	coordinator *snapshot.Coordinator,
+
+	isRootGroup func(
+		sotID string,
+		groupID string,
+	) (bool, error),
+
 ) (*Service, error) {
 	if repository == nil || repository.implementation == nil {
 		return nil, gorm.ErrInvalidDB
@@ -55,13 +59,33 @@ func NewService(
 		Internal: &InternalService{
 			implementation: implementation,
 		},
+		sotID:       sotID,
+		isRootGroup: isRootGroup,
 	}, nil
 }
 
-// Service
+func (s *Service) authorize(authorizer *entity.User) error {
+	if !authorizer.HasAdminAccess() {
+		return ErrForbidden
+	}
 
+	isRoot, err := s.isRootGroup(
+		s.sotID,
+		authorizer.AccessUnit.GroupID,
+	)
+	if err != nil {
+		return err
+	}
+
+	if isRoot {
+		return nil
+	}
+	return ErrForbidden
+}
+
+// Service
 func (s *Service) Prepare(authorizer *entity.User) error {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return err
 	}
 
@@ -69,7 +93,7 @@ func (s *Service) Prepare(authorizer *entity.User) error {
 }
 
 func (s *Service) StartBackup(authorizer *entity.User) (string, error) {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return "", err
 	}
 
@@ -77,7 +101,7 @@ func (s *Service) StartBackup(authorizer *entity.User) (string, error) {
 }
 
 func (s *Service) GetStatus(authorizer *entity.User) (string, error) {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return "", err
 	}
 
@@ -89,7 +113,7 @@ func (s *Service) List(
 	startDate *time.Time,
 	endDate *time.Time,
 ) ([]entity.Checkpoint, error) {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return nil, err
 	}
 
@@ -100,7 +124,7 @@ func (s *Service) DeleteCheckpoint(
 	authorizer *entity.User,
 	checkpointName string,
 ) error {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return err
 	}
 
@@ -111,7 +135,7 @@ func (s *Service) PrepareRestore(
 	authorizer *entity.User,
 	checkpointName string,
 ) error {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return err
 	}
 
@@ -119,7 +143,7 @@ func (s *Service) PrepareRestore(
 }
 
 func (s *Service) StartRestore(authorizer *entity.User) error {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return err
 	}
 
@@ -127,7 +151,7 @@ func (s *Service) StartRestore(authorizer *entity.User) error {
 }
 
 func (s *Service) CancelRestore(authorizer *entity.User) error {
-	if err := authorize(authorizer); err != nil {
+	if err := s.authorize(authorizer); err != nil {
 		return err
 	}
 

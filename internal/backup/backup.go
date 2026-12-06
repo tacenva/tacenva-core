@@ -883,7 +883,7 @@ func selectSotRecords(
 	}
 
 	if len(accessGroups.selected) == 0 {
-		return fmt.Errorf("no access_groups found for SoT %s", sotID)
+		return nil
 	}
 
 	changed := true

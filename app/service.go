@@ -87,6 +87,7 @@ func NewServices(
 		cfg.BaseDir,
 		cfg.SotID,
 		coordinator,
+		accessgroupService.IsRootGroup,
 	)
 	if err != nil {
 		return nil, err

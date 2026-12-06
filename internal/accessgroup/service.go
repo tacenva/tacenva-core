@@ -453,3 +453,36 @@ func (s *Service) GetGroupByUserID(
 ) (*entity.AccessGroup, error) {
 	return s.repository.GetGroupByUserID(sotID, userID)
 }
+
+func (s *Service) IsRootGroup(
+	sotID string,
+	groupID string,
+) (bool, error) {
+	sotID = strings.TrimSpace(sotID)
+	groupID = strings.TrimSpace(groupID)
+
+	if sotID == "" {
+		return false, errors.New("sot id cannot be empty")
+	}
+
+	if groupID == "" {
+		return false, errors.New("access group id cannot be empty")
+	}
+
+	var isRoot bool
+
+	err := s.repository.db.Transaction(func(tx *gorm.DB) error {
+		result, err := s.repository.IsRootGroup(tx, groupID, sotID)
+		if err != nil {
+			return err
+		}
+
+		isRoot = result
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return isRoot, nil
+}

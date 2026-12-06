@@ -551,3 +551,36 @@ func (r *repository) GetGroupByUserID(
 
 	return &group, nil
 }
+
+func (r *repository) IsRootGroup(
+	tx *gorm.DB,
+	groupID string,
+	sotID string,
+) (bool, error) {
+	var group entity.AccessGroup
+
+	err := tx.
+		Where("id = ? AND sot_id = ?", groupID, sotID).
+		First(&group).
+		Error
+	if err != nil {
+		return false, err
+	}
+
+	var count int64
+
+	err = tx.
+		Model(&entity.AccessGroupHierarchy{}).
+		Where(
+			"sot_id = ? AND child_group_id = ?",
+			sotID,
+			groupID,
+		).
+		Count(&count).
+		Error
+	if err != nil {
+		return false, err
+	}
+
+	return count == 0, nil
+}
