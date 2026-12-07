@@ -14,9 +14,7 @@ import (
 )
 
 type Service struct {
-	userService        *user.Service
-	accessunitService  *accessunit.Service
-	accessgroupService *accessgroup.Service
+	*dependencies
 
 	Internal *Internal
 
@@ -31,18 +29,17 @@ func NewService(
 	coordinator *snapshot.Coordinator,
 	transaction func(fn func(tx *gorm.DB) error) error,
 ) *Service {
-	return &Service{
+	dependencies := &dependencies{
 		userService:        userService,
 		accessunitService:  accessunitService,
 		accessgroupService: accessgroupService,
-		transaction:        transaction,
-		coordinator:        coordinator,
+	}
 
-		Internal: newInternalService(
-			userService,
-			accessunitService,
-			accessgroupService,
-		),
+	return &Service{
+		dependencies: dependencies,
+		Internal:     newInternalService(dependencies),
+		transaction:  transaction,
+		coordinator:  coordinator,
 	}
 }
 

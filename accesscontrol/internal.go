@@ -9,21 +9,19 @@ import (
 	"github.com/tacenva/tacenva-core/util/keyring"
 )
 
-type Internal struct {
+type dependencies struct {
 	userService        *user.Service
 	accessunitService  *accessunit.Service
 	accessgroupService *accessgroup.Service
 }
 
-func newInternalService(
-	userService *user.Service,
-	accessunitService *accessunit.Service,
-	accessgroupService *accessgroup.Service,
-) *Internal {
+type Internal struct {
+	*dependencies
+}
+
+func newInternalService(dependencies *dependencies) *Internal {
 	return &Internal{
-		userService:        userService,
-		accessunitService:  accessunitService,
-		accessgroupService: accessgroupService,
+		dependencies: dependencies,
 	}
 }
 
@@ -89,18 +87,12 @@ func (s *Internal) UserList(
 	sotID,
 	unitID string,
 ) ([]entity.User, error) {
-	return s.accessunitService.UsersByUnit(
-		sotID,
-		unitID,
-	)
+	return s.accessunitService.UsersByUnit(sotID, unitID)
 }
 
 func (s *Internal) SetUserStatus(
 	userID string,
 	status entity.UserStatus,
 ) error {
-	return s.userService.UpdateStatus(
-		userID,
-		status,
-	)
+	return s.userService.UpdateStatus(userID, status)
 }

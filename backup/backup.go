@@ -18,9 +18,9 @@ var (
 )
 
 type Service struct {
-	implementation *internalbackup.Service
-	sotID          string
-	Internal       *InternalService
+	*Internal
+
+	sotID string
 
 	isRootGroup func(
 		sotID string,
@@ -29,23 +29,21 @@ type Service struct {
 }
 
 func NewService(
-	repository *Repository,
+	repository *internalbackup.Repository,
 	storageRootPath string,
 	sotID string,
 	coordinator *snapshot.Coordinator,
-
 	isRootGroup func(
 		sotID string,
 		groupID string,
 	) (bool, error),
-
 ) (*Service, error) {
-	if repository == nil || repository.implementation == nil {
+	if repository == nil {
 		return nil, gorm.ErrInvalidDB
 	}
 
 	implementation, err := internalbackup.NewService(
-		repository.implementation,
+		repository,
 		storageRootPath,
 		sotID,
 		coordinator,
@@ -55,9 +53,8 @@ func NewService(
 	}
 
 	return &Service{
-		implementation: implementation,
-		Internal: &InternalService{
-			implementation: implementation,
+		Internal: &Internal{
+			Service: implementation,
 		},
 		sotID:       sotID,
 		isRootGroup: isRootGroup,
@@ -65,7 +62,7 @@ func NewService(
 }
 
 func (s *Service) authorize(authorizer *entity.User) error {
-	if !authorizer.HasAdminAccess() {
+	if authorizer == nil || !authorizer.HasAdminAccess() {
 		return ErrForbidden
 	}
 
@@ -80,16 +77,18 @@ func (s *Service) authorize(authorizer *entity.User) error {
 	if isRoot {
 		return nil
 	}
+
 	return ErrForbidden
 }
 
 // Service
+
 func (s *Service) Prepare(authorizer *entity.User) error {
 	if err := s.authorize(authorizer); err != nil {
 		return err
 	}
 
-	return s.implementation.Prepare()
+	return s.Internal.Prepare()
 }
 
 func (s *Service) StartBackup(authorizer *entity.User) (string, error) {
@@ -97,7 +96,7 @@ func (s *Service) StartBackup(authorizer *entity.User) (string, error) {
 		return "", err
 	}
 
-	return s.implementation.StartBackup()
+	return s.Internal.StartBackup()
 }
 
 func (s *Service) GetStatus(authorizer *entity.User) (string, error) {
@@ -105,7 +104,7 @@ func (s *Service) GetStatus(authorizer *entity.User) (string, error) {
 		return "", err
 	}
 
-	return s.implementation.GetStatus()
+	return s.Internal.GetStatus()
 }
 
 func (s *Service) List(
@@ -117,7 +116,7 @@ func (s *Service) List(
 		return nil, err
 	}
 
-	return s.implementation.List(startDate, endDate)
+	return s.Internal.List(startDate, endDate)
 }
 
 func (s *Service) DeleteCheckpoint(
@@ -128,7 +127,7 @@ func (s *Service) DeleteCheckpoint(
 		return err
 	}
 
-	return s.implementation.DeleteCheckpoint(checkpointName)
+	return s.Internal.DeleteCheckpoint(checkpointName)
 }
 
 func (s *Service) PrepareRestore(
@@ -139,7 +138,7 @@ func (s *Service) PrepareRestore(
 		return err
 	}
 
-	return s.implementation.PrepareRestore(checkpointName)
+	return s.Internal.PrepareRestore(checkpointName)
 }
 
 func (s *Service) StartRestore(authorizer *entity.User) error {
@@ -147,7 +146,7 @@ func (s *Service) StartRestore(authorizer *entity.User) error {
 		return err
 	}
 
-	return s.implementation.StartRestore()
+	return s.Internal.StartRestore()
 }
 
 func (s *Service) CancelRestore(authorizer *entity.User) error {
@@ -155,5 +154,5 @@ func (s *Service) CancelRestore(authorizer *entity.User) error {
 		return err
 	}
 
-	return s.implementation.CancelRestore()
+	return s.Internal.CancelRestore()
 }
