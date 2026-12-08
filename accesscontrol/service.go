@@ -9,37 +9,37 @@ import (
 	"github.com/tacenva/tacenva-core/internal/accessgroup"
 	"github.com/tacenva/tacenva-core/internal/accessunit"
 	"github.com/tacenva/tacenva-core/internal/user"
+	"github.com/tacenva/tacenva-core/snapshot"
 	"gorm.io/gorm"
 )
 
 type Service struct {
-	userService        *user.Service
-	accessunitService  *accessunit.Service
-	accessgroupService *accessgroup.Service
+	*dependencies
 
 	Internal *Internal
 
 	transaction func(fn func(tx *gorm.DB) error) error
+	coordinator *snapshot.Coordinator
 }
 
 func NewService(
 	userService *user.Service,
 	accessunitService *accessunit.Service,
 	accessgroupService *accessgroup.Service,
+	coordinator *snapshot.Coordinator,
 	transaction func(fn func(tx *gorm.DB) error) error,
 ) *Service {
-	return &Service{
+	dependencies := &dependencies{
 		userService:        userService,
 		accessunitService:  accessunitService,
 		accessgroupService: accessgroupService,
+	}
 
-		Internal: NewInternalService(
-			userService,
-			accessunitService,
-			accessgroupService,
-		),
-
-		transaction: transaction,
+	return &Service{
+		dependencies: dependencies,
+		Internal:     newInternalService(dependencies),
+		transaction:  transaction,
+		coordinator:  coordinator,
 	}
 }
 
@@ -47,6 +47,9 @@ func (s *Service) CreateGroup(
 	authorizer *entity.User,
 	accessGroupReq *contract.AccessGroupSetupRequest,
 ) error {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	if err := verifyAdminAccess(authorizer); err != nil {
 		return err
 	}
@@ -70,6 +73,9 @@ func (s *Service) UpdateGroup(
 	authorizer *entity.User,
 	accessGroup *entity.AccessGroup,
 ) error {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	if err := s.verifyGroupAccess(
 		authorizer,
 		authorizer.AccessUnit.GroupID,
@@ -91,6 +97,9 @@ func (s *Service) DeleteGroup(
 	authorizer *entity.User,
 	id string,
 ) error {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	if err := s.verifyGroupAccess(
 		authorizer,
 		authorizer.AccessUnit.GroupID,
@@ -124,6 +133,7 @@ func (s *Service) GroupWithChildren(
 	); err != nil {
 		return nil, err
 	}
+
 	return s.accessgroupService.GroupWithChildren(
 		authorizer.AccessUnit.SotID,
 		id,
@@ -133,19 +143,14 @@ func (s *Service) GroupWithChildren(
 func (s *Service) List(
 	sotID string,
 ) ([]entity.AccessGroup, error) {
-	return s.accessgroupService.List(
-		sotID,
-	)
+	return s.accessgroupService.List(sotID)
 }
 
 func (s *Service) GetTree(
 	groupID string,
 	sotID string,
 ) ([]entity.AccessGroup, error) {
-	return s.accessgroupService.GetTree(
-		groupID,
-		sotID,
-	)
+	return s.accessgroupService.GetTree(groupID, sotID)
 }
 
 func (s *Service) PublicKeyOfGroups(
@@ -155,6 +160,7 @@ func (s *Service) PublicKeyOfGroups(
 	if err := verifyWriterAccess(authorizer); err != nil {
 		return nil, err
 	}
+
 	return s.accessgroupService.PublicKeyList(
 		authorizer.AccessUnit.SotID,
 		groupIDS,
@@ -166,13 +172,23 @@ func (s *Service) SyncGroups(
 	groups []entity.AccessGroup,
 	lastSyncChange *entity.SyncChange,
 ) error {
-	return s.accessgroupService.SyncGroups(sotID, groups, lastSyncChange)
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
+	return s.accessgroupService.SyncGroups(
+		sotID,
+		groups,
+		lastSyncChange,
+	)
 }
 
 func (s *Service) CreateUnit(
 	authorizer *entity.User,
 	accessUnitReq *contract.AccessUnitSetupReq,
 ) (*entity.AccessUnit, error) {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	if accessUnitReq == nil || accessUnitReq.AccessUnit == nil {
 		return nil, genericerror.ErrRequired("access unit")
 	}
@@ -200,6 +216,9 @@ func (s *Service) UpdateUnit(
 	authorizer *entity.User,
 	accessUnit *entity.AccessUnit,
 ) error {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	if err := s.verifyUnitAccess(
 		authorizer,
 		accessUnit.ID,
@@ -207,6 +226,7 @@ func (s *Service) UpdateUnit(
 	); err != nil {
 		return err
 	}
+
 	return s.accessunitService.UpdateUnit(
 		authorizer.AccessUnit.SotID,
 		accessUnit,
@@ -217,6 +237,9 @@ func (s *Service) DeleteUnit(
 	authorizer *entity.User,
 	unitID string,
 ) error {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	if err := s.verifyUnitAccess(
 		authorizer,
 		unitID,
@@ -224,6 +247,7 @@ func (s *Service) DeleteUnit(
 	); err != nil {
 		return err
 	}
+
 	return s.accessunitService.DeleteUnit(
 		authorizer.AccessUnit.SotID,
 		unitID,
@@ -235,6 +259,9 @@ func (s *Service) SetRevokeUnit(
 	unitID string,
 	isRevoked bool,
 ) error {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	if err := s.verifyUnitAccess(
 		authorizer,
 		unitID,
@@ -242,6 +269,7 @@ func (s *Service) SetRevokeUnit(
 	); err != nil {
 		return err
 	}
+
 	return s.accessunitService.SetRevokeUnit(
 		authorizer.AccessUnit.SotID,
 		unitID,
@@ -256,7 +284,11 @@ func (s *Service) UnitList(
 	if err := verifyAdminAccess(authorizer); err != nil {
 		return nil, err
 	}
-	return s.accessunitService.UnitsByGroup(authorizer.AccessUnit.SotID, groupID)
+
+	return s.accessunitService.UnitsByGroup(
+		authorizer.AccessUnit.SotID,
+		groupID,
+	)
 }
 
 func (s *Service) SetApprovalUser(
@@ -264,12 +296,13 @@ func (s *Service) SetApprovalUser(
 	userID string,
 	isRevoked bool,
 ) error {
-	if err := s.verifyUserAccess(
-		authorizer,
-		userID,
-	); err != nil {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
+	if err := s.verifyUserAccess(authorizer, userID); err != nil {
 		return err
 	}
+
 	return s.accessunitService.SetApprovalUser(
 		userID,
 		isRevoked,
@@ -280,15 +313,14 @@ func (s *Service) DeleteUser(
 	authorizer *entity.User,
 	userID string,
 ) error {
-	if err := s.verifyUserAccess(
-		authorizer,
-		userID,
-	); err != nil {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
+	if err := s.verifyUserAccess(authorizer, userID); err != nil {
 		return err
 	}
-	return s.accessunitService.DeleteUser(
-		userID,
-	)
+
+	return s.accessunitService.DeleteUser(userID)
 }
 
 func (s *Service) GetLastSyncChange(
@@ -300,6 +332,9 @@ func (s *Service) GetLastSyncChange(
 func (s *Service) Destroy(
 	sotID string,
 ) error {
+	s.coordinator.BeginWrite()
+	defer s.coordinator.EndWrite()
+
 	return s.transaction(func(tx *gorm.DB) error {
 		if err := s.userService.Destroy(tx, sotID); err != nil {
 			return err

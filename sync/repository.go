@@ -230,3 +230,65 @@ func (r *Repository) GetLatestSyncChangeByState(
 
 	return &change, nil
 }
+
+func (r *Repository) GetUniqueEntitiesByPrefix(
+	tx *gorm.DB,
+	sotID string,
+	prefix string,
+) ([]string, error) {
+	var entityNames []string
+
+	err := tx.
+		Model(&entity.SyncChange{}).
+		Distinct("entity").
+		Where(
+			"sot_id = ? AND entity LIKE ?",
+			sotID,
+			prefix+"%",
+		).
+		Pluck("entity", &entityNames).
+		Error
+	if err != nil {
+		return nil, fmt.Errorf("get unique sync entities: %w", err)
+	}
+
+	return entityNames, nil
+}
+
+func (r *Repository) DeleteSyncStates(
+	tx *gorm.DB,
+	sotID string,
+	entityNames []string,
+) error {
+	if len(entityNames) == 0 {
+		return nil
+	}
+
+	if err := tx.
+		Where("sot_id = ? AND entity IN ?", sotID, entityNames).
+		Delete(&entity.SyncState{}).
+		Error; err != nil {
+		return fmt.Errorf("delete sync states: %w", err)
+	}
+
+	return nil
+}
+
+func (r *Repository) DeleteSyncChanges(
+	tx *gorm.DB,
+	sotID string,
+	entityNames []string,
+) error {
+	if len(entityNames) == 0 {
+		return nil
+	}
+
+	if err := tx.
+		Where("sot_id = ? AND entity IN ?", sotID, entityNames).
+		Delete(&entity.SyncChange{}).
+		Error; err != nil {
+		return fmt.Errorf("delete sync changes: %w", err)
+	}
+
+	return nil
+}
