@@ -3,7 +3,9 @@ package sync
 import (
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/tacenva/tacenva-core/contract"
 	"github.com/tacenva/tacenva-core/entity"
 	"github.com/tacenva/tacenva-core/genericerror"
 	"github.com/tacenva/tacenva-core/internal/user"
@@ -36,17 +38,16 @@ func (s *Service) RecordChange(
 	sotID string,
 	changedBy string,
 ) error {
-	if entityName == "" {
-		return fmt.Errorf("sync entity is required")
-	}
-	if entityID == "" {
-		return fmt.Errorf("sync entity id is required")
-	}
-	if sotID == "" {
-		return fmt.Errorf("sot id is required")
-	}
-	if tx == nil {
-		return fmt.Errorf("sync transaction is required")
+	entityName = strings.TrimSpace(entityName)
+	entityID = strings.TrimSpace(entityID)
+	sotID = strings.TrimSpace(sotID)
+	if err := genericerror.ValidateRequired(map[string]any{
+		"sync entity name": entityName,
+		"sync entity id":   entityID,
+		"sot id":           sotID,
+		"sync transaction": tx,
+	}); err != nil {
+		return err
 	}
 
 	switch operation {
@@ -109,16 +110,15 @@ func (s *Service) RecordChange(
 func (s *Service) getChangesAfter(
 	sotID string,
 	entityName string,
-	startID string,
-	total int64,
+	changeMetadata *contract.ChangeMetadata,
 ) ([]entity.SyncChange, error) {
-	if total <= 0 {
+	if changeMetadata.Count <= 0 {
 		return nil, nil
 	}
 
 	const maxLimit int64 = 1<<31 - 1
 
-	limit := total
+	limit := changeMetadata.Count
 	if limit > maxLimit {
 		limit = maxLimit
 	}
@@ -126,26 +126,30 @@ func (s *Service) getChangesAfter(
 	batch, err := s.repository.GetChangesAfter(
 		sotID,
 		entityName,
-		startID,
+		changeMetadata.ChangeID,
 		int(limit),
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(batch) == 0 {
+	batchLen := int64(len(batch))
+
+	if batchLen == 0 {
 		return nil, nil
 	}
 
-	if int64(len(batch)) >= total {
+	if batchLen >= changeMetadata.Count {
 		return batch, nil
 	}
 
 	remaining, err := s.getChangesAfter(
 		sotID,
 		entityName,
-		batch[len(batch)-1].ID,
-		total-int64(len(batch)),
+		&contract.ChangeMetadata{
+			Count:    changeMetadata.Count - batchLen,
+			ChangeID: batch[len(batch)-1].ID,
+		},
 	)
 	if err != nil {
 		return nil, err
@@ -157,24 +161,26 @@ func (s *Service) getChangesAfter(
 func (s *Service) GetChangesAfter(
 	sotID string,
 	entityName string,
-	startID string,
-	limit int64,
+	changeMetadata *contract.ChangeMetadata,
 ) ([]entity.SyncChange, error) {
-	if sotID == "" {
-		return nil, fmt.Errorf("sot id is required")
+	entityName = strings.TrimSpace(entityName)
+	sotID = strings.TrimSpace(sotID)
+	if err := genericerror.ValidateRequired(map[string]any{
+		"sync entity name": entityName,
+		"sot id":           sotID,
+		"change metadata":  changeMetadata,
+	}); err != nil {
+		return nil, err
 	}
-	if entityName == "" {
-		return nil, fmt.Errorf("sync entity is required")
-	}
-	if limit <= 0 {
-		limit = defaultSyncChangeLimit
+
+	if changeMetadata.Count <= 0 {
+		changeMetadata.Count = defaultSyncChangeLimit
 	}
 
 	return s.getChangesAfter(
 		sotID,
 		entityName,
-		startID,
-		limit,
+		changeMetadata,
 	)
 }
 
@@ -182,11 +188,13 @@ func (s *Service) GetSyncState(
 	sotID string,
 	entityName string,
 ) (entity.SyncState, error) {
-	if sotID == "" {
-		return entity.SyncState{}, fmt.Errorf("sot id is required")
-	}
-	if entityName == "" {
-		return entity.SyncState{}, fmt.Errorf("sync entity is required")
+	entityName = strings.TrimSpace(entityName)
+	sotID = strings.TrimSpace(sotID)
+	if err := genericerror.ValidateRequired(map[string]any{
+		"sync entity name": entityName,
+		"sot id":           sotID,
+	}); err != nil {
+		return entity.SyncState{}, err
 	}
 
 	state, err := s.repository.GetSyncState(sotID, entityName)
@@ -205,12 +213,15 @@ func (s *Service) GetChangeCount(
 	entityName string,
 	startID string,
 ) (int64, error) {
-	if sotID == "" {
-		return 0, fmt.Errorf("sot id is required")
+	entityName = strings.TrimSpace(entityName)
+	sotID = strings.TrimSpace(sotID)
+	if err := genericerror.ValidateRequired(map[string]any{
+		"sync entity name": entityName,
+		"sot id":           sotID,
+	}); err != nil {
+		return 0, err
 	}
-	if entityName == "" {
-		return 0, fmt.Errorf("sync entity is required")
-	}
+
 	// if startID == "" {
 	// 	return 0, nil
 	// }
@@ -233,15 +244,16 @@ func (s *Service) InsertSyncChanges(
 	entityName string,
 	changes []entity.SyncChange,
 ) error {
-	if tx == nil {
-		return fmt.Errorf("sync transaction is required")
+	entityName = strings.TrimSpace(entityName)
+	sotID = strings.TrimSpace(sotID)
+	if err := genericerror.ValidateRequired(map[string]any{
+		"sync entity name": entityName,
+		"sot id":           sotID,
+		"sync transaction": tx,
+	}); err != nil {
+		return err
 	}
-	if sotID == "" {
-		return fmt.Errorf("sot id is required")
-	}
-	if entityName == "" {
-		return fmt.Errorf("sync entity is required")
-	}
+
 	if len(changes) == 0 {
 		return nil
 	}
@@ -262,14 +274,14 @@ func (s *Service) SetSyncStateToBeLatest(
 	sotID string,
 	entityName string,
 ) error {
-	if tx == nil {
-		return fmt.Errorf("sync transaction is required")
-	}
-	if sotID == "" {
-		return fmt.Errorf("sot id is required")
-	}
-	if entityName == "" {
-		return fmt.Errorf("sync entity is required")
+	entityName = strings.TrimSpace(entityName)
+	sotID = strings.TrimSpace(sotID)
+	if err := genericerror.ValidateRequired(map[string]any{
+		"sync entity name": entityName,
+		"sot id":           sotID,
+		"sync transaction": tx,
+	}); err != nil {
+		return err
 	}
 
 	lastChange, err := s.repository.GetLatestSyncChange(
@@ -298,9 +310,11 @@ func (s *Service) GetLatestSyncChange(
 	sotID string,
 	entityName string,
 ) (*entity.SyncChange, error) {
+	entityName = strings.TrimSpace(entityName)
+	sotID = strings.TrimSpace(sotID)
 	if err := genericerror.ValidateRequired(map[string]any{
-		"sot id":      sotID,
-		"entity name": entityName,
+		"sync entity name": entityName,
+		"sot id":           sotID,
 	}); err != nil {
 		return nil, err
 	}
