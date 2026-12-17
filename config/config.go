@@ -113,11 +113,11 @@ func (cfg *Config) VaultDir() string {
 	)
 }
 
-func (cfg *Config) ProjectDir() string {
+func (cfg *Config) ServiceDir() string {
 	return cfg.Path(
 		NodeDirName,
 		cfg.SotID,
-		"project",
+		"service",
 	)
 }
 
