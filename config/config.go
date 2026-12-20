@@ -113,14 +113,6 @@ func (cfg *Config) VaultDir() string {
 	)
 }
 
-func (cfg *Config) ServiceDir() string {
-	return cfg.Path(
-		NodeDirName,
-		cfg.SotID,
-		"service",
-	)
-}
-
 func (cfg *Config) setSotID(sotID string) error {
 	if sotID == "" {
 		return fmt.Errorf("sot ulid is required")

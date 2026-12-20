@@ -3,6 +3,8 @@ package keyring
 import (
 	"crypto/hpke"
 	"encoding/hex"
+
+	"github.com/tacenva/tacenva-core/genericerror"
 )
 
 func (k *KeyPair) Seal(data []byte) (string, error) {
@@ -31,6 +33,11 @@ func (k *KeyPair) Seal(data []byte) (string, error) {
 }
 
 func (k *KeyPair) Open(data string) ([]byte, error) {
+	genericerror.ValidateRequired(map[string]any{
+		"public key":  k.PublicKey,
+		"private key": k.PrivateKey,
+	})
+
 	privateKeyBytes, err := hex.DecodeString(k.PrivateKey)
 	if err != nil {
 		return nil, err
