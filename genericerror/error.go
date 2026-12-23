@@ -2,6 +2,7 @@ package genericerror
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -18,6 +19,19 @@ func ErrRequired(field string) error {
 
 func ValidateRequired(fields map[string]any) error {
 	for name, value := range fields {
+		if value == nil {
+			return ErrRequired(name)
+		}
+
+		v := reflect.ValueOf(value)
+
+		switch v.Kind() {
+		case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+			if v.IsNil() {
+				return ErrRequired(name)
+			}
+		}
+
 		if strings.TrimSpace(fmt.Sprint(value)) == "" {
 			return ErrRequired(name)
 		}
