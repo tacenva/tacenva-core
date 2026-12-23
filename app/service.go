@@ -84,8 +84,7 @@ func NewServices(
 
 	backupService, err := backup.NewService(
 		backupRepository,
-		cfg.BaseDir,
-		cfg.SotID,
+		cfg,
 		coordinator,
 		accessgroupService.IsRootGroup,
 	)

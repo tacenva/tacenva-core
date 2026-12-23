@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/tacenva/tacenva-core/config"
 	"github.com/tacenva/tacenva-core/entity"
 	internalbackup "github.com/tacenva/tacenva-core/internal/backup"
 	"github.com/tacenva/tacenva-core/snapshot"
@@ -20,8 +21,7 @@ var (
 type Service struct {
 	*Internal
 
-	sotID string
-
+	cfg         *config.Config
 	isRootGroup func(
 		sotID string,
 		groupID string,
@@ -30,8 +30,7 @@ type Service struct {
 
 func NewService(
 	repository *internalbackup.Repository,
-	storageRootPath string,
-	sotID string,
+	cfg *config.Config,
 	coordinator *snapshot.Coordinator,
 	isRootGroup func(
 		sotID string,
@@ -44,8 +43,7 @@ func NewService(
 
 	implementation, err := internalbackup.NewService(
 		repository,
-		storageRootPath,
-		sotID,
+		cfg,
 		coordinator,
 	)
 	if err != nil {
@@ -56,7 +54,7 @@ func NewService(
 		Internal: &Internal{
 			Service: implementation,
 		},
-		sotID:       sotID,
+		cfg:         cfg,
 		isRootGroup: isRootGroup,
 	}, nil
 }
@@ -67,7 +65,7 @@ func (s *Service) authorize(authorizer *entity.User) error {
 	}
 
 	isRoot, err := s.isRootGroup(
-		s.sotID,
+		s.cfg.SotID,
 		authorizer.AccessUnit.GroupID,
 	)
 	if err != nil {

@@ -15,10 +15,9 @@ const (
 	ConfigDirName  = "Tacenva"
 	ConfigFileName = "config.toml"
 
-	AppDBFileName                = "tacenva.db"
-	BackupDBFileName             = "backup.db"
-	CredentialCollectionFileName = "keypair.tacenva"
-	NodeDirName                  = "node"
+	AppDBFileName    = "tacenva.db"
+	backupDBFileName = "backup.db"
+	nodeDirName      = "node"
 
 	DefaultPort = 49153
 )
@@ -83,7 +82,7 @@ func (cfg *Config) Identity() string {
 	return strings.ToLower(username + "@" + hostname)
 }
 
-func (cfg *Config) Path(parts ...string) string {
+func (cfg *Config) path(parts ...string) string {
 	return filepath.Join(
 		append([]string{cfg.BaseDir}, parts...)...,
 	)
@@ -94,7 +93,7 @@ func (cfg *Config) TLSCertPath() string {
 		return cfg.TLS.CertFile
 	}
 
-	return cfg.Path(cfg.TLS.CertFile)
+	return cfg.path(cfg.TLS.CertFile)
 }
 
 func (cfg *Config) TLSKeyPath() string {
@@ -102,15 +101,74 @@ func (cfg *Config) TLSKeyPath() string {
 		return cfg.TLS.KeyFile
 	}
 
-	return cfg.Path(cfg.TLS.KeyFile)
+	return cfg.path(cfg.TLS.KeyFile)
 }
 
-func (cfg *Config) VaultDir() string {
-	return cfg.Path(
-		NodeDirName,
-		cfg.SotID,
+func (cfg *Config) NodeDir(sotID string) string {
+	return cfg.path(
+		nodeDirName,
+		sotID,
+	)
+}
+
+func (cfg *Config) BackupDir() string {
+	return cfg.path(
+		"backups",
+	)
+}
+
+func (cfg *Config) BackupPath(
+	checkpointName string,
+) string {
+	return cfg.path(
+		"backups",
+		checkpointName+".tar.gz",
+	)
+}
+
+func (cfg *Config) VaultDir(sotID *string) string {
+	if sotID == nil {
+		sotID = &cfg.SotID
+	}
+
+	return cfg.path(
+		nodeDirName,
+		*sotID,
 		"vault",
 	)
+}
+
+func (cfg *Config) ServiceDir(sotID *string) string {
+	if sotID == nil {
+		sotID = &cfg.SotID
+	}
+
+	return cfg.path(
+		nodeDirName,
+		*sotID,
+		"service",
+	)
+}
+
+func (cfg *Config) EnvironmentDir(sotID *string, serviceID string) string {
+	if sotID == nil {
+		sotID = &cfg.SotID
+	}
+
+	return cfg.path(
+		nodeDirName,
+		*sotID,
+		"service",
+		serviceID,
+	)
+}
+
+func (cfg *Config) BackupDBFilepath() string {
+	return cfg.path(backupDBFileName)
+}
+
+func (cfg *Config) AppDBFilepath() string {
+	return cfg.path(AppDBFileName)
 }
 
 func (cfg *Config) setSotID(sotID string) error {
@@ -141,7 +199,7 @@ func (cfg *Config) Save() error {
 		return fmt.Errorf("encode config: %w", err)
 	}
 
-	configPath := cfg.Path(ConfigFileName)
+	configPath := cfg.path(ConfigFileName)
 
 	if err := atomicWrite(configPath, data, 0600); err != nil {
 		return fmt.Errorf("write config: %w", err)

@@ -59,7 +59,7 @@ func (s *Service) PrepareRestore(checkpointName string) error {
 		return fmt.Errorf("invalid checkpoint name")
 	}
 
-	if !validPathComponent(s.sotID) {
+	if !validPathComponent(s.cfg.SotID) {
 		return fmt.Errorf("invalid SoT ID")
 	}
 
@@ -71,7 +71,7 @@ func (s *Service) PrepareRestore(checkpointName string) error {
 		return ErrBackupInProgress
 	}
 
-	rootPath, err := filepath.Abs(s.rootPath)
+	rootPath, err := filepath.Abs(s.cfg.BaseDir)
 	if err != nil {
 		return fmt.Errorf("resolve storage path: %w", err)
 	}
@@ -122,14 +122,14 @@ func (s *Service) PrepareRestore(checkpointName string) error {
 	if err := extractRestoreArchive(
 		archivePath,
 		stagePath,
-		s.sotID,
+		s.cfg.SotID,
 	); err != nil {
 		cleanup()
 		return fmt.Errorf("extract checkpoint: %w", err)
 	}
 
 	stagedDBPath := filepath.Join(stagePath, "tacenva.db")
-	stagedNodePath := filepath.Join(stagePath, "node", s.sotID)
+	stagedNodePath := filepath.Join(stagePath, "node", s.cfg.SotID)
 
 	if err := validateSQLite(stagedDBPath); err != nil {
 		cleanup()
@@ -151,7 +151,7 @@ func (s *Service) PrepareRestore(checkpointName string) error {
 		stagePath:    stagePath,
 		manifest: restoreManifest{
 			StagePath:      stagePath,
-			SotID:          s.sotID,
+			SotID:          s.cfg.SotID,
 			CheckpointName: checkpointName,
 			SHA256:         checkpoint.SHA256,
 			State:          restoreStatePending,
@@ -886,7 +886,7 @@ func (s *Service) CancelRestore() error {
 		return nil
 	}
 
-	rootPath, err := filepath.Abs(s.rootPath)
+	rootPath, err := filepath.Abs(s.cfg.BaseDir)
 	if err != nil {
 		return fmt.Errorf("resolve application path: %w", err)
 	}

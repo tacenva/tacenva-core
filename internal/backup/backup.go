@@ -34,8 +34,8 @@ var (
 type Service struct {
 	mu sync.Mutex
 
-	rootPath    string
-	sotID       string
+	cfg *config.Config
+
 	repository  *Repository
 	coordinator *snapshot.Coordinator
 	job         *backupJob
@@ -76,8 +76,7 @@ type foreignKeyPart struct {
 
 func NewService(
 	repository *Repository,
-	storageRootPath string,
-	sotID string,
+	cfg *config.Config,
 	coordinator *snapshot.Coordinator,
 ) (*Service, error) {
 	db := repository.db
@@ -100,8 +99,7 @@ func NewService(
 
 	service := &Service{
 		repository:  repository,
-		rootPath:    storageRootPath,
-		sotID:       sotID,
+		cfg:         cfg,
 		coordinator: coordinator,
 	}
 
@@ -109,11 +107,6 @@ func NewService(
 }
 
 func (s *Service) Prepare() error {
-	rootPath, err := filepath.Abs(s.rootPath)
-	if err != nil {
-		return err
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -130,7 +123,7 @@ func (s *Service) Prepare() error {
 		return ErrBackupInProgress
 	}
 
-	appDBPath := filepath.Join(rootPath, config.AppDBFileName)
+	appDBPath := s.cfg.AppDBFilepath()
 
 	info, err := os.Stat(appDBPath)
 	if err != nil {
@@ -141,10 +134,8 @@ func (s *Service) Prepare() error {
 		return fmt.Errorf("database path is not a regular file")
 	}
 
-	nodeSource := filepath.Join(
-		rootPath,
-		config.NodeDirName,
-		s.sotID,
+	nodeSource := s.cfg.NodeDir(
+		s.cfg.SotID,
 	)
 
 	nodeInfo, err := os.Stat(nodeSource)
@@ -179,7 +170,7 @@ func (s *Service) Prepare() error {
 		return fmt.Errorf("create checkpoint: %w", err)
 	}
 
-	backupRoot := filepath.Join(rootPath, "backups")
+	backupRoot := s.cfg.BackupDir()
 
 	if err := os.MkdirAll(backupRoot, 0755); err != nil {
 		_ = os.Remove(snapshotPath)
@@ -196,8 +187,7 @@ func (s *Service) Prepare() error {
 
 	nodeDestination := filepath.Join(
 		tempPath,
-		config.NodeDirName,
-		s.sotID,
+		s.cfg.SotID,
 	)
 
 	if err := copyDir(nodeSource, nodeDestination); err != nil {
@@ -272,7 +262,7 @@ func (s *Service) StartBackup() (string, error) {
 		if err := runBackup(
 			job.snapshotPath,
 			job.outputPath,
-			s.sotID,
+			s.cfg.SotID,
 		); err != nil {
 			fail(err)
 			return
@@ -1129,11 +1119,7 @@ func (s *Service) DeleteCheckpoint(checkpointName string) error {
 		return fmt.Errorf("checkpoint is still active")
 	}
 
-	backupPath := filepath.Join(
-		s.rootPath,
-		"backups",
-		checkpointName+".tar.gz",
-	)
+	backupPath := s.cfg.BackupPath(checkpointName)
 
 	if err := os.Remove(backupPath); err != nil &&
 		!errors.Is(err, os.ErrNotExist) {
