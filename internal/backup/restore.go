@@ -513,7 +513,13 @@ func failPendingRestore(
 func readRestoreManifest(manifestPath string) (restoreManifest, error) {
 	var manifest restoreManifest
 
-	data, err := os.ReadFile(manifestPath)
+	root, err := os.OpenRoot(filepath.Dir(manifestPath))
+	if err != nil {
+		return manifest, err
+	}
+	defer root.Close()
+
+	data, err := root.ReadFile(filepath.Base(manifestPath))
 	if err != nil {
 		return manifest, err
 	}

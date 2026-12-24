@@ -156,9 +156,13 @@ func Load(dev bool) (*Config, error) {
 		return nil, err
 	}
 
-	configPath := filepath.Join(baseDir, ConfigFileName)
+	root, err := os.OpenRoot(baseDir)
+	if err != nil {
+		return nil, fmt.Errorf("open config directory: %w", err)
+	}
+	defer root.Close()
 
-	data, err := os.ReadFile(configPath)
+	data, err := root.ReadFile(ConfigFileName)
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
