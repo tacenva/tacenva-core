@@ -173,7 +173,7 @@ func (s *Service) GetChangesAfter(
 		return nil, err
 	}
 
-	if changeMetadata.Count <= 0 {
+	if changeMetadata.Count < 0 {
 		changeMetadata.Count = defaultSyncChangeLimit
 	}
 
