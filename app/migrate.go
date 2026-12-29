@@ -48,14 +48,40 @@ func Migrate(db *gorm.DB) error {
 		}
 
 		if currentVersion == 0 {
-			if err := validateInitialSchema(tx); err != nil {
-				return err
+			models := []any{
+				&entity.AccessUnit{},
+				&entity.AccessGroup{},
+				&entity.AccessGroupHierarchy{},
+				&entity.AccessGroupKey{},
+				&entity.User{},
+				&entity.SyncChange{},
+				&entity.SyncState{},
+			}
+
+			schemaExists := true
+
+			for _, model := range models {
+				if !tx.Migrator().HasTable(model) {
+					schemaExists = false
+					break
+				}
+			}
+
+			if !schemaExists {
+				if err := tx.AutoMigrate(models...); err != nil {
+					return err
+				}
+			}
+
+			migrationName := "baseline_existing_schema"
+			if !schemaExists {
+				migrationName = "initial_schema"
 			}
 
 			return tx.Create(&entity.SchemaMigration{
 				Module:    migrationModule,
 				Version:   1,
-				Name:      "baseline_existing_schema",
+				Name:      migrationName,
 				AppliedAt: time.Now(),
 			}).Error
 		}
@@ -66,27 +92,4 @@ func Migrate(db *gorm.DB) error {
 			currentVersion,
 		)
 	})
-}
-
-func validateInitialSchema(db *gorm.DB) error {
-	models := []any{
-		&entity.AccessUnit{},
-		&entity.AccessGroup{},
-		&entity.AccessGroupHierarchy{},
-		&entity.AccessGroupKey{},
-		&entity.User{},
-		&entity.SyncChange{},
-		&entity.SyncState{},
-	}
-
-	for _, model := range models {
-		if !db.Migrator().HasTable(model) {
-			return fmt.Errorf(
-				"initial schema incomplete: missing table for %T",
-				model,
-			)
-		}
-	}
-
-	return nil
 }
